@@ -21,9 +21,8 @@ try:
         engine = create_engine(
             db_url,
             pool_pre_ping=True,
-            pool_size=10,
-            max_overflow=20,
-            connect_args={"sslmode": "require"} if "sslmode" not in db_url else {}
+            pool_size=settings.DB_POOL_SIZE,
+            max_overflow=2,
         )
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 except Exception as e:

@@ -1,142 +1,88 @@
-import { Code2, ExternalLink } from "lucide-react";
+import type { Metadata } from "next";
+import { API_BASE, API_DOCS_URL } from "@/lib/api";
 
-export const metadata = {
-  title: "API · AutoScan AI",
-  description: "REST API reference for the AutoScan number plate recognition backend.",
-};
+export const metadata: Metadata = { title: "API", description: "REST endpoints of the AutoScan backend." };
 
-const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-
-const ENDPOINTS = [
-  {
-    method: "POST",
-    path: "/api/detect-plate",
-    summary: "Detect and read the number plate in an image.",
-    request: `curl -X POST ${BASE_URL}/api/detect-plate \\
-  -F "file=@car.jpg"`,
-    response: `{
-  "success": true,
-  "plate_number": "MH12AB1234",
-  "confidence": 95.4,
-  "bbox_coordinates": [142, 351, 759, 460],
-  "record_id": 42,
-  "ai_insights": {
-    "country_state": "India - Maharashtra",
-    "formatted_plate": "MH 12 AB 1234",
-    "plate_type": "Private vehicle"
-  },
-  "processing_time_ms": 4210.5
-}`,
-  },
-  {
-    method: "GET",
-    path: "/api/history?limit=50&offset=0",
-    summary: "List past scans, newest first.",
-    request: `curl "${BASE_URL}/api/history?limit=10"`,
-    response: `{
-  "total": 128,
-  "records": [
-    { "id": 42, "plate_number": "MH12AB1234", "confidence": 95.4, "is_verified": false, ... }
-  ]
-}`,
-  },
-  {
-    method: "PUT",
-    path: "/api/plates/{id}",
-    summary: "Correct a plate number; marks the record as verified.",
-    request: `curl -X PUT ${BASE_URL}/api/plates/42 \\
-  -H "Content-Type: application/json" \\
-  -d '{"plate_number": "MH12AB1235"}'`,
-    response: `{ "success": true, "record": { "id": 42, "plate_number": "MH12AB1235", "is_verified": true, ... } }`,
-  },
-  {
-    method: "DELETE",
-    path: "/api/plates/{id}",
-    summary: "Delete a scan record.",
-    request: `curl -X DELETE ${BASE_URL}/api/plates/42`,
-    response: `{ "success": true, "message": "Record 42 deleted successfully" }`,
-  },
-  {
-    method: "POST",
-    path: "/api/auth/signup",
-    summary: "Create an account. Passwords are stored as PBKDF2-SHA256 hashes.",
-    request: `curl -X POST ${BASE_URL}/api/auth/signup \\
-  -H "Content-Type: application/json" \\
-  -d '{"name": "Munna", "email": "munna@example.com", "password": "secret123"}'`,
-    response: `{ "success": true, "user": { "id": 1, "name": "Munna", "email": "munna@example.com" } }`,
-  },
-  {
-    method: "GET",
-    path: "/api/health",
-    summary: "Service status and configured integrations.",
-    request: `curl ${BASE_URL}/api/health`,
-    response: `{ "status": "online", "gemini_configured": true, ... }`,
-  },
+const ENDPOINTS: { method: string; path: string; desc: string }[] = [
+  { method: "POST", path: "/api/detect-plate", desc: "Multipart upload field `file`. Query: save (default true), describe (default false). Returns every plate found." },
+  { method: "GET", path: "/api/history", desc: "Query: limit, offset, q (plate search), state, verified." },
+  { method: "GET", path: "/api/stats", desc: "Totals, verified count, average confidence, top states, scans per day for 7 days." },
+  { method: "PUT", path: "/api/plates/{id}", desc: 'Body {"plate_number": "MH12AB1234"}. Re-validates and marks the read verified.' },
+  { method: "DELETE", path: "/api/plates/{id}", desc: "Removes a scan from history." },
+  { method: "GET", path: "/api/health", desc: "Database status, loaded model names, optional integrations." },
 ];
 
-const METHOD_STYLE: Record<string, string> = {
-  GET: "bg-emerald-50 text-emerald-700 border-emerald-100",
-  POST: "bg-pink-50 text-pink-700 border-pink-200",
-  PUT: "bg-amber-50 text-amber-700 border-amber-100",
-  DELETE: "bg-red-50 text-red-600 border-red-100",
-};
+const SAMPLE = `{
+  "success": true,
+  "plates_found": 1,
+  "plates": [
+    {
+      "plate_number": "MH12DE1433",
+      "formatted_plate": "MH 12 DE 1433",
+      "is_valid_format": true,
+      "series": "standard",
+      "state_code": "MH",
+      "state": "Maharashtra",
+      "confidence": 94.2,
+      "detection_confidence": 0.88,
+      "ocr_confidence": 0.97,
+      "char_confidences": [0.99, 0.99, 1.0, 0.98, 0.93, 0.97, 0.99, 0.99, 0.95, 0.98],
+      "bbox_coordinates": [412, 538, 655, 601],
+      "cropped_image": "data:image/jpeg;base64,...",
+      "record_id": 128
+    }
+  ],
+  "annotated_image": "data:image/jpeg;base64,...",
+  "image_size": [1280, 960],
+  "processing_time_ms": 104.6,
+  "message": "Found 1 plate(s)"
+}`;
 
 export default function ApiDocsPage() {
+  const host = API_BASE || "https://your-frontend.vercel.app";
   return (
-    <div className="space-y-8 max-w-4xl mx-auto">
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-bold text-slate-800 flex items-center gap-2">
-          <Code2 className="w-7 h-7 text-pink-500" />
-          API Reference
-        </h1>
-        <p className="mt-2 text-sm text-slate-500">
-          The AutoScan backend is a FastAPI service. Base URL:{" "}
-          <code className="px-1.5 py-0.5 rounded bg-pink-50 text-pink-700 text-xs break-all">{BASE_URL}</code>
-        </p>
-        <a
-          href={`${BASE_URL}/docs`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="btn-secondary mt-4"
-        >
-          Interactive Swagger docs
-          <ExternalLink className="w-4 h-4" />
-        </a>
-      </div>
+    <div className="max-w-3xl">
+      <h1 className="text-2xl font-semibold tracking-tight">API</h1>
+      <p className="mt-2 text-ink-soft">
+        Everything the web app does goes through this REST API, so you can call it from a script, a CCTV pipeline or a mobile app. No key is needed
+        on this demo. Interactive Swagger docs are at{" "}
+        <a href={API_DOCS_URL} className="font-mono text-sm text-ink underline underline-offset-2">/docs</a>.
+      </p>
 
-      <div className="space-y-5">
-        {ENDPOINTS.map((ep) => (
-          <section key={ep.method + ep.path} className="card overflow-hidden">
-            <div className="px-4 sm:px-5 py-3 flex flex-wrap items-center gap-2 border-b border-pink-100 bg-gradient-to-r from-pink-50/70 to-white">
-              <span className={`px-2 py-0.5 text-[11px] font-bold rounded-md border ${METHOD_STYLE[ep.method]}`}>
-                {ep.method}
-              </span>
-              <code className="text-sm font-semibold text-slate-800 break-all">{ep.path}</code>
-              <span className="w-full sm:w-auto sm:ml-auto text-xs text-slate-500">{ep.summary}</span>
-            </div>
-            <div className="grid md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-pink-50">
-              <CodeBlock label="Request" code={ep.request} />
-              <CodeBlock label="Response" code={ep.response} />
-            </div>
-          </section>
+      <div className="panel mt-8 divide-y divide-line">
+        {ENDPOINTS.map((e) => (
+          <div key={e.method + e.path} className="grid gap-1 px-4 py-3 sm:grid-cols-[70px_200px_1fr] sm:gap-3">
+            <span className="font-mono text-xs font-semibold">{e.method}</span>
+            <span className="font-mono text-[13px]">{e.path}</span>
+            <span className="text-sm text-ink-soft">{e.desc}</span>
+          </div>
         ))}
       </div>
 
-      <p className="text-xs text-slate-400">
-        Note: the free-tier server sleeps after 15 minutes of inactivity; the first request after that can take up to a
-        minute.
-      </p>
-    </div>
-  );
-}
-
-function CodeBlock({ label, code }: { label: string; code: string }) {
-  return (
-    <div className="p-4 sm:p-5 min-w-0">
-      <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400 mb-2">{label}</p>
-      <pre className="text-xs leading-relaxed text-slate-700 bg-slate-50 border border-slate-100 rounded-xl p-3 overflow-x-auto">
-        <code>{code}</code>
+      <h2 className="mt-10 font-medium">Read a plate with curl</h2>
+      <pre className="mt-3 overflow-x-auto rounded-md bg-ink p-4 font-mono text-[13px] leading-6 text-white">
+{`curl -F "file=@car.jpg" ${host}/api/detect-plate`}
       </pre>
+
+      <h2 className="mt-10 font-medium">Python</h2>
+      <pre className="mt-3 overflow-x-auto rounded-md bg-ink p-4 font-mono text-[13px] leading-6 text-white">
+{`import requests
+
+with open("car.jpg", "rb") as f:
+    r = requests.post("${host}/api/detect-plate", files={"file": f}, params={"save": "false"})
+for plate in r.json()["plates"]:
+    print(plate["formatted_plate"], plate["state"], plate["confidence"])`}
+      </pre>
+
+      <h2 className="mt-10 font-medium">Response</h2>
+      <pre className="mt-3 overflow-x-auto rounded-md border border-line bg-white p-4 font-mono text-[12.5px] leading-6">{SAMPLE}</pre>
+
+      <h2 className="mt-10 font-medium">Errors</h2>
+      <p className="mt-2 text-sm text-ink-soft">
+        <code className="font-mono">400</code> not an image or unreadable, <code className="font-mono">413</code> over 8 MB,{" "}
+        <code className="font-mono">404</code> unknown scan id, <code className="font-mono">422</code> bad plate text on update. A photo with no
+        plate is not an error: it returns <code className="font-mono">success: false</code> and an empty list.
+      </p>
     </div>
   );
 }
