@@ -1,15 +1,26 @@
 from fastapi import APIRouter
+from sqlalchemy import text
+
 from app.config import settings
+from app.database import engine
 
 router = APIRouter(tags=["System"])
 
+
 @router.get("/api/health")
-@router.get("/health")
-def health_check():
+def health():
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+        db = "connected"
+    except Exception:
+        db = "unreachable"
     return {
-        "status": "online",
-        "service": "License Plate Recognition API (ANPR)",
-        "version": "1.0.0",
-        "cloudinary_configured": bool(settings.CLOUDINARY_CLOUD_NAME and settings.CLOUDINARY_API_KEY),
-        "gemini_configured": bool(settings.GEMINI_API_KEY and not settings.GEMINI_API_KEY.startswith("YOUR_")),
+        "status": "ok" if db == "connected" else "degraded",
+        "database": db,
+        "database_kind": engine.dialect.name,
+        "detector_model": settings.DETECTOR_MODEL,
+        "ocr_model": settings.OCR_MODEL,
+        "cloudinary": settings.cloudinary_enabled,
+        "gemini": settings.gemini_enabled,
     }

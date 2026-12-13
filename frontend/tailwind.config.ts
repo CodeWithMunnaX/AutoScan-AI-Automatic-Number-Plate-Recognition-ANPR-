@@ -1,32 +1,23 @@
 import type { Config } from "tailwindcss";
 
 const config: Config = {
-  content: [
-    "./src/pages/**/*.{js,ts,jsx,tsx,mdx}",
-    "./src/components/**/*.{js,ts,jsx,tsx,mdx}",
-    "./src/app/**/*.{js,ts,jsx,tsx,mdx}",
-  ],
+  content: ["./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
-        background: "var(--background)",
-        foreground: "var(--foreground)",
+        paper: "#f6f5f1",
+        ink: { DEFAULT: "#16181d", soft: "#4a4f59", mute: "#80858f" },
+        line: "#e2e0d8",
+        signal: { DEFAULT: "#f2c200", deep: "#b48f00", wash: "#fdf6d8" },
+        ok: "#1f7a4d",
+        bad: "#b3261e",
+        hsrp: "#1d3f94",
       },
-      animation: {
-        "scan-line": "scan 2.5s ease-in-out infinite",
-        "pulse-slow": "pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite",
-        "glow": "glow 2s ease-in-out infinite alternate",
+      fontFamily: {
+        sans: ["var(--font-sans)", "system-ui", "sans-serif"],
+        mono: ["var(--font-mono)", "ui-monospace", "monospace"],
       },
-      keyframes: {
-        scan: {
-          "0%, 100%": { top: "0%", opacity: "0.9" },
-          "50%": { top: "calc(100% - 4px)", opacity: "0.5" },
-        },
-        glow: {
-          "0%": { opacity: "0.4" },
-          "100%": { opacity: "0.8" },
-        },
-      },
+      borderRadius: { DEFAULT: "6px" },
     },
   },
   plugins: [],

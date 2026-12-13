@@ -1,327 +1,262 @@
 "use client";
 
-import React, { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useSession } from "next-auth/react";
-import Dropzone from "@/components/Dropzone";
-import ResultCard from "@/components/ResultCard";
-import { DetectionResult } from "@/types";
-import { detectPlate } from "@/lib/api";
-import {
-  Car,
-  Sparkles,
-  Lock,
-  ShieldCheck,
-  ArrowRight,
-  CheckCircle2,
-  AlertTriangle,
-  LogIn,
-  UserPlus,
-  Layers,
-  Database,
-  Search,
-  Check,
-} from "lucide-react";
+import { Camera, ImageUp, Loader2, RotateCcw } from "lucide-react";
+import clsx from "clsx";
+import CameraCapture from "@/components/CameraCapture";
+import PlateCard from "@/components/PlateCard";
+import Plate from "@/components/Plate";
+import { detect, getHealth } from "@/lib/api";
+import type { DetectionResponse } from "@/types";
 
-export default function HomePage() {
-  const { data: session, status } = useSession();
-  const [selectedFile, setSelectedFile] = useState<File | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [result, setResult] = useState<DetectionResult | null>(null);
+const SAMPLES = [{ src: "/samples/street-czech.png", label: "Street photo, Czech plate" }];
+const MAX_MB = 8;
+
+export default function ScanPage() {
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [result, setResult] = useState<DetectionResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [camera, setCamera] = useState(false);
+  const [save, setSave] = useState(true);
+  const [describe, setDescribe] = useState(false);
+  const [geminiReady, setGeminiReady] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
 
-  const isAuthenticated = status === "authenticated" && !!session;
+  useEffect(() => {
+    getHealth().then((h) => setGeminiReady(h.gemini)).catch(() => {});
+  }, []);
 
-  const handleDetect = async () => {
-    if (!isAuthenticated) {
-      setError("Authentication Required: Please sign in before scanning vehicle license plates.");
-      return;
-    }
-
-    if (!selectedFile) return;
-
-    setIsLoading(true);
+  const pick = useCallback((f: File | undefined | null) => {
+    if (!f) return;
+    if (!f.type.startsWith("image/")) return setError("That file is not an image.");
+    if (f.size > MAX_MB * 1024 * 1024) return setError(`Image is over ${MAX_MB} MB. Use a smaller photo.`);
     setError(null);
     setResult(null);
+    setFile(f);
+    setPreview((old) => {
+      if (old) URL.revokeObjectURL(old);
+      return URL.createObjectURL(f);
+    });
+  }, []);
 
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => pick(Array.from(e.clipboardData?.files ?? [])[0]);
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [pick]);
+
+  const run = async () => {
+    if (!file) return;
+    setBusy(true);
+    setError(null);
     try {
-      const data = await detectPlate(selectedFile);
-      if (data.success) {
-        setResult(data);
-      } else {
-        setError(data.message || "Could not detect a license plate in this image.");
-      }
-    } catch (err: any) {
-      console.error("Detection error:", err);
-      const msg =
-        err.response?.data?.detail ||
-        err.message ||
-        "Failed to connect to the scanner service. The server may be waking up — please try again in a minute.";
-      setError(msg);
+      const r = await detect(file, { save, describe: describe && geminiReady });
+      setResult(r);
+      if (!r.success) setError(r.message);
+    } catch (e) {
+      setError((e as Error).message);
     } finally {
-      setIsLoading(false);
+      setBusy(false);
     }
   };
 
-  // Helper to load sample test images for instant demonstration
-  const handleLoadSample = async (sampleUrl: string, sampleName: string) => {
-    if (!isAuthenticated) {
-      setError("Authentication Required: Please sign in before testing sample vehicle images.");
-      return;
-    }
-
-    try {
-      setIsLoading(true);
-      setError(null);
-      const response = await fetch(sampleUrl);
-      const blob = await response.blob();
-      const file = new File([blob], sampleName, { type: blob.type || "image/jpeg" });
-      setSelectedFile(file);
-      setResult(null);
-    } catch (err) {
-      console.error("Failed to load sample:", err);
-      setError("Failed to fetch sample image.");
-    } finally {
-      setIsLoading(false);
-    }
+  const loadSample = async (src: string) => {
+    const blob = await fetch(src).then((r) => r.blob());
+    pick(new File([blob], src.split("/").pop()!, { type: blob.type || "image/png" }));
   };
+
+  const reset = () => {
+    setFile(null);
+    setPreview(null);
+    setResult(null);
+    setError(null);
+  };
+
+  const shown = result?.annotated_image || preview;
 
   return (
-    <div className="space-y-12">
-      {/* Hero Header */}
-      <section className="text-center max-w-3xl mx-auto space-y-4 pt-2">
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-pink-50 border border-pink-200 text-pink-600 text-xs font-semibold">
-          <Sparkles className="w-3.5 h-3.5 text-pink-500" />
-          <span>Intelligent Vehicle Vision Platform</span>
+    <div>
+      <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-[28px]">Read a number plate from a photo</h1>
+          <p className="mt-2 max-w-xl text-ink-soft">
+            Upload, paste or take a picture of a vehicle. Every plate in the frame is located, read character by character and checked
+            against the Indian RTO format.
+          </p>
         </div>
+        <Plate text="MH 12 DE 1433" size="md" className="hidden self-start sm:inline-flex" />
+      </div>
 
-        <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-slate-800 leading-tight">
-          Automatic Number Plate Recognition{" "}
-          <span className="bg-gradient-to-r from-pink-500 to-rose-400 bg-clip-text text-transparent">
-            (ANPR)
-          </span>
-        </h1>
-
-        <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-2xl mx-auto">
-          High-accuracy vehicle license plate recognition. Instant sub-second localization,
-          precision alphanumeric transcription, regional format verification, and secure cloud fleet logs.
-        </p>
-
-        {/* Feature Highlights Badges */}
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-          <div className="flex items-center gap-1.5 px-3 py-1 bg-white border border-pink-100 rounded-xl text-xs text-slate-600 shadow-sm shadow-pink-100/50">
-            <Car className="w-3.5 h-3.5 text-pink-500" />
-            <span>Instant Plate Detection</span>
-          </div>
-          <div className="flex items-center gap-1.5 px-3 py-1 bg-white border border-pink-100 rounded-xl text-xs text-slate-600 shadow-sm shadow-pink-100/50">
-            <CheckCircle2 className="w-3.5 h-3.5 text-pink-500" />
-            <span>Commercial & Private Plates</span>
-          </div>
-          <div className="flex items-center gap-1.5 px-3 py-1 bg-white border border-pink-100 rounded-xl text-xs text-slate-600 shadow-sm shadow-pink-100/50">
-            <ShieldCheck className="w-3.5 h-3.5 text-pink-500" />
-            <span>Format & Regional Verification</span>
-          </div>
-          <div className="flex items-center gap-1.5 px-3 py-1 bg-white border border-pink-100 rounded-xl text-xs text-slate-600 shadow-sm shadow-pink-100/50">
-            <Database className="w-3.5 h-3.5 text-pink-500" />
-            <span>Encrypted Fleet History</span>
-          </div>
-        </div>
-      </section>
-
-      {/* Main Scanner Section with Authentication Gate */}
-      <section className="max-w-3xl mx-auto">
-        {status === "loading" ? (
-          /* Loading State */
-          <div className="p-12 card text-center animate-pulse">
-            <div className="w-12 h-12 rounded-2xl bg-pink-100 mx-auto mb-3" />
-            <div className="h-4 bg-pink-100 rounded w-48 mx-auto mb-2" />
-            <div className="h-3 bg-pink-50 rounded w-64 mx-auto" />
-          </div>
-        ) : !isAuthenticated ? (
-          /* LOCKED: Authentication Gate Card */
-          <div className="relative card card-glow p-6 sm:p-12 text-center overflow-hidden">
-            {/* Ambient Background Glows */}
-            <div className="absolute -top-20 -left-20 w-44 h-44 bg-pink-100/70 rounded-full blur-3xl pointer-events-none" />
-            <div className="absolute -bottom-20 -right-20 w-44 h-44 bg-rose-100/70 rounded-full blur-3xl pointer-events-none" />
-
-            <div className="relative z-10 max-w-lg mx-auto">
-              <div className="w-16 h-16 rounded-2xl bg-pink-50 border border-pink-200 flex items-center justify-center text-pink-500 mx-auto mb-4">
-                <Lock className="w-8 h-8" />
-              </div>
-
-              <h2 className="text-xl sm:text-2xl font-bold text-slate-800 mb-2 tracking-tight">
-                Authentication Required to Scan Vehicles
-              </h2>
-
-              <p className="text-xs sm:text-sm text-slate-600 mb-6 leading-relaxed">
-                To prevent unauthorized batch queries and protect vehicle data, photo uploading and camera scanning are strictly reserved for signed-in operators.
-              </p>
-
-              {/* Instant Auth Actions */}
-              <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-                <Link
-                  href="/auth/signin?mode=signup"
-                  className="w-full sm:w-auto px-5 py-2.5 bg-pink-500 hover:bg-pink-600 text-white font-semibold text-xs sm:text-sm rounded-xl shadow-sm shadow-pink-200 transition-colors flex items-center justify-center gap-2 group active:scale-95"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  <span>Create free account</span>
-                  <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                </Link>
-
-                <Link
-                  href="/auth/signin?mode=signin"
-                  className="w-full sm:w-auto px-4 py-2.5 bg-white hover:bg-pink-50 text-pink-600 text-xs sm:text-sm font-semibold rounded-xl border border-pink-200 transition-colors flex items-center justify-center gap-2"
-                >
-                  <LogIn className="w-4 h-4 text-pink-500" />
-                  <span>Login</span>
-                </Link>
-              </div>
-
-              <div className="mt-6 pt-4 border-t border-pink-100 flex items-center justify-center gap-2 text-[11px] text-slate-400">
-                <ShieldCheck className="w-3.5 h-3.5 text-pink-500" />
-                <span>Protected Fleet Scanner Portal</span>
-              </div>
-            </div>
-          </div>
-        ) : (
-          /* UNLOCKED: Active Session & Dropzone */
-          <div className="space-y-4">
-            {/* Authenticated Operator Status Bar */}
-            <div className="px-4 py-2 rounded-xl bg-white border border-pink-100 shadow-sm shadow-pink-100/50 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 text-slate-700">
-                <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-                <span className="font-semibold">
-                  Authorized Session: {session.user?.name || session.user?.email || "Fleet Operator"}
-                </span>
-              </div>
-              <span className="text-[11px] text-slate-400">
-                Upload & Camera Permissions Active
-              </span>
-            </div>
-
-            <Dropzone
-              selectedFile={selectedFile}
-              onFileSelect={(file) => {
-                setSelectedFile(file);
-                setResult(null);
-                setError(null);
-              }}
-              onDetect={handleDetect}
-              isLoading={isLoading}
-            />
-
-            {/* Sample Images Quick Test Bar */}
-            {!selectedFile && (
-              <div className="p-4 card flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-                <div className="flex items-center gap-2 text-slate-600">
-                  <Car className="w-4 h-4 text-pink-500" />
-                  <span>Don't have a vehicle photo handy? Try a sample:</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleLoadSample(
-                        "https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=800&q=80",
-                        "sample_car_license_plate_1.jpg"
-                      )
-                    }
-                    className="px-3 py-1.5 bg-white hover:bg-pink-50 text-pink-600 font-medium rounded-lg border border-pink-200 transition-colors"
-                  >
-                    Sample Vehicle 1
+      <div className="grid gap-6 lg:grid-cols-[1.15fr_1fr]">
+        {/* Left: image */}
+        <section>
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragging(true);
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              pick(e.dataTransfer.files?.[0]);
+            }}
+            className={clsx(
+              "relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-md border bg-white",
+              dragging ? "border-ink border-solid" : "border-dashed border-ink/25",
+            )}
+          >
+            {shown ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={shown} alt="Selected vehicle" className="h-full w-full object-contain" />
+            ) : (
+              <div className="px-6 text-center">
+                <ImageUp className="mx-auto mb-3 text-ink-mute" size={28} strokeWidth={1.5} />
+                <p className="font-medium">Drop a photo here</p>
+                <p className="mt-1 text-sm text-ink-mute">JPG, PNG or WEBP up to {MAX_MB} MB. You can also paste with Ctrl+V.</p>
+                <div className="mt-5 flex justify-center gap-2">
+                  <button className="btn-dark" onClick={() => input.current?.click()}>
+                    Choose file
                   </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleLoadSample(
-                        "https://images.unsplash.com/photo-1617788138017-80ad40651399?auto=format&fit=crop&w=800&q=80",
-                        "sample_car_license_plate_2.jpg"
-                      )
-                    }
-                    className="px-3 py-1.5 bg-white hover:bg-pink-50 text-pink-600 font-medium rounded-lg border border-pink-200 transition-colors"
-                  >
-                    Sample Vehicle 2
+                  <button className="btn-line" onClick={() => setCamera(true)}>
+                    <Camera size={15} /> Camera
                   </button>
                 </div>
               </div>
             )}
+            {busy && (
+              <div className="absolute inset-0 flex items-center justify-center bg-white/70">
+                <span className="flex items-center gap-2 rounded bg-ink px-3 py-1.5 font-mono text-xs text-white">
+                  <Loader2 size={14} className="animate-spin" /> reading plate
+                </span>
+              </div>
+            )}
           </div>
-        )}
-      </section>
-
-      {/* Error Alert */}
-      {error && (
-        <section className="max-w-3xl mx-auto animate-fadeIn">
-          <div className="p-4 rounded-2xl bg-red-50 border border-red-100 flex items-start gap-3 text-red-600 text-xs sm:text-sm">
-            <AlertTriangle className="w-5 h-5 text-red-500 flex-shrink-0 mt-0.5" />
-            <div className="flex-1">
-              <p className="font-semibold text-red-700">Notice</p>
-              <p className="mt-0.5 leading-relaxed">{error}</p>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Result Display Section */}
-      {result && (
-        <section className="max-w-3xl mx-auto">
-          <ResultCard
-            result={result}
-            onPlateUpdated={(newPlate) => {
-              setResult({ ...result, plate_number: newPlate });
+          <input
+            ref={input}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/bmp"
+            className="hidden"
+            onChange={(e) => {
+              pick(e.target.files?.[0]);
+              e.target.value = "";
             }}
           />
+
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-ink-soft">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} className="accent-ink" />
+                Save to history
+              </label>
+              <label className={clsx("flex items-center gap-2", !geminiReady && "opacity-50")} title={geminiReady ? "" : "Needs GEMINI_API_KEY on the server"}>
+                <input
+                  type="checkbox"
+                  checked={describe && geminiReady}
+                  disabled={!geminiReady}
+                  onChange={(e) => setDescribe(e.target.checked)}
+                  className="accent-ink"
+                />
+                Describe vehicle (Gemini)
+              </label>
+            </div>
+            <div className="flex gap-2">
+              {file && (
+                <button className="btn-line" onClick={reset} disabled={busy}>
+                  <RotateCcw size={15} /> Clear
+                </button>
+              )}
+              <button className="btn-dark" onClick={run} disabled={!file || busy}>
+                {busy ? "Reading..." : "Read plate"}
+              </button>
+            </div>
+          </div>
+
+          {!file && (
+            <div className="mt-6">
+              <p className="label mb-2">No photo handy?</p>
+              <div className="flex gap-3">
+                {SAMPLES.map((s) => (
+                  <button key={s.src} onClick={() => loadSample(s.src)} className="group text-left">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={s.src} alt={s.label} className="h-20 w-32 rounded border border-line object-cover group-hover:border-ink/40" />
+                    <span className="mt-1 block text-xs text-ink-soft">{s.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
+
+        {/* Right: result */}
+        <section className="space-y-4">
+          {error && (
+            <div className="rounded-md border border-bad/30 bg-bad/5 px-4 py-3 text-sm text-bad" role="alert">
+              {error}
+            </div>
+          )}
+
+          {result?.success ? (
+            <>
+              <div className="flex items-baseline justify-between">
+                <h2 className="font-medium">
+                  {result.plates_found} plate{result.plates_found > 1 ? "s" : ""} found
+                </h2>
+                <span className="font-mono text-xs text-ink-mute">
+                  {result.processing_time_ms.toFixed(0)} ms · {result.image_size.join("×")} px
+                </span>
+              </div>
+              {result.plates.map((p, i) => (
+                <PlateCard key={i} plate={p} index={i} />
+              ))}
+              {result.ai_insights && (
+                <div className="panel p-4 text-sm">
+                  <p className="label mb-2">Vehicle (Gemini {result.ai_insights.model})</p>
+                  <p>
+                    {[result.ai_insights.color, result.ai_insights.make_guess, result.ai_insights.vehicle_type].filter(Boolean).join(" ")}
+                  </p>
+                  {result.ai_insights.notes && <p className="mt-1 text-ink-soft">{result.ai_insights.notes}</p>}
+                </div>
+              )}
+              {save && (
+                <p className="text-xs text-ink-mute">
+                  Saved. See it in <Link href="/history" className="underline">History</Link> or the{" "}
+                  <Link href="/dashboard" className="underline">Dashboard</Link>.
+                </p>
+              )}
+            </>
+          ) : (
+            !error && (
+              <div className="panel p-5">
+                <p className="label mb-3">What you get back</p>
+                <ul className="space-y-3 text-sm text-ink-soft">
+                  <li><span className="text-ink">Every plate in the photo</span>, boxed on the image, up to five per scan.</li>
+                  <li><span className="text-ink">The text</span> with a confidence score for each character, so you can see which one is doubtful.</li>
+                  <li><span className="text-ink">State or UT</span> from the RTO code, and whether it fits the standard or BH series format.</li>
+                  <li><span className="text-ink">A one-click fix</span> when a character is wrong. Corrections are marked as verified.</li>
+                </ul>
+                <p className="mt-4 border-t border-line pt-3 text-xs text-ink-mute">
+                  Tip: a straight, well-lit shot where the plate is at least 100 px wide reads best.
+                </p>
+              </div>
+            )
+          )}
+        </section>
+      </div>
+
+      {camera && (
+        <CameraCapture
+          onClose={() => setCamera(false)}
+          onCapture={(f) => {
+            setCamera(false);
+            pick(f);
+          }}
+        />
       )}
-
-      {/* Enterprise Platform Features (Replacing technical pipeline) */}
-      <section className="max-w-4xl mx-auto pt-8 border-t border-pink-100">
-        <h3 className="text-center text-xs font-semibold text-slate-400 uppercase tracking-widest mb-6">
-          Enterprise Fleet Recognition Capabilities
-        </h3>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="p-5 card flex flex-col items-center text-center hover:border-pink-200 transition-colors">
-            <div className="w-10 h-10 rounded-xl bg-pink-50 text-pink-500 flex items-center justify-center font-bold mb-3 border border-pink-100">
-              <Car className="w-5 h-5" />
-            </div>
-            <h4 className="text-sm font-semibold text-slate-800 mb-1">Instant Localization</h4>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Detects vehicle boundary and plate region on bumpers in milliseconds.
-            </p>
-          </div>
-
-          <div className="p-5 card flex flex-col items-center text-center hover:border-pink-200 transition-colors">
-            <div className="w-10 h-10 rounded-xl bg-pink-50 text-pink-500 flex items-center justify-center font-bold mb-3 border border-pink-100">
-              <Sparkles className="w-5 h-5" />
-            </div>
-            <h4 className="text-sm font-semibold text-slate-800 mb-1">High-Precision OCR</h4>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              High-accuracy alphanumeric extraction optimized across varied lighting and angles.
-            </p>
-          </div>
-
-          <div className="p-5 card flex flex-col items-center text-center hover:border-pink-200 transition-colors">
-            <div className="w-10 h-10 rounded-xl bg-pink-50 text-pink-500 flex items-center justify-center font-bold mb-3 border border-pink-100">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <h4 className="text-sm font-semibold text-slate-800 mb-1">Regional Analysis</h4>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Validates jurisdiction standards, EV plates, commercial badges, and format structure.
-            </p>
-          </div>
-
-          <div className="p-5 card flex flex-col items-center text-center hover:border-pink-200 transition-colors">
-            <div className="w-10 h-10 rounded-xl bg-pink-50 text-pink-500 flex items-center justify-center font-bold mb-3 border border-pink-100">
-              <Database className="w-5 h-5" />
-            </div>
-            <h4 className="text-sm font-semibold text-slate-800 mb-1">Cloud Fleet Log</h4>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Instant encrypted synchronization with high-resolution image archive and database records.
-            </p>
-          </div>
-        </div>
-      </section>
     </div>
   );
 }
