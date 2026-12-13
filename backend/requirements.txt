@@ -1,6 +1,6 @@
 fastapi>=0.115.0
 uvicorn[standard]>=0.32.0
-python-multipart>=0.0.18
+python-multipart>=0.0.34
 opencv-python-headless>=4.10.0
 numpy>=1.26.0
 open-image-models[onnx]>=0.6.0
