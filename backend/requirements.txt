@@ -10,4 +10,4 @@ psycopg2-binary>=2.9.10
 pydantic-settings>=2.6.0
 cloudinary>=1.41.0
 requests>=2.32.0
-python-dotenv>=1.0.1
+python-dotenv>=1.2.4
