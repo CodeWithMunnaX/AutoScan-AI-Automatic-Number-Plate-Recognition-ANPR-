@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.models.detection import DetectionRecord
 from app.services import india
+from app.services.visitor import SAMPLE
 
 logger = logging.getLogger("anpr.seed")
 
@@ -56,6 +57,7 @@ def fill_if_empty(db: Session) -> int:
         when = now - timedelta(days=dice.triangular(0, 13, 1), minutes=dice.randint(5, 300))
         x, y = dice.randint(80, 700), dice.randint(200, 500)
         db.add(DetectionRecord(
+            owner=SAMPLE,
             plate_number=plate.normalized, formatted_plate=plate.formatted, state=plate.state, is_valid_format=plate.valid,
             confidence=round(dice.uniform(84, 99) if plate.valid else dice.uniform(52, 75), 1),
             bbox_coordinates=f"[{x}, {y}, {x + 260}, {y + 60}]", cropped_image_url=_picture(plate.formatted),

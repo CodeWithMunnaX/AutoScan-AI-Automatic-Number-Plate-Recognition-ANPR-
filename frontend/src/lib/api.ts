@@ -14,7 +14,7 @@ async function request<T>(path: string, init?: RequestInit & { timeoutMs?: numbe
   // Free instances sleep after 15 minutes idle and take up to a minute to wake.
   const timer = setTimeout(() => controller.abort(), init?.timeoutMs ?? 90_000);
   try {
-    const res = await fetch(`${BASE}${path}`, { ...init, signal: controller.signal, cache: "no-store" });
+    const res = await fetch(`${BASE}${path}`, { ...init, signal: controller.signal, cache: "no-store", credentials: "include" });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {
       const detail = typeof body?.detail === "string" ? body.detail : body?.detail?.[0]?.msg;

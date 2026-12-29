@@ -10,6 +10,7 @@ Reads vehicle number plates from photos. Upload, paste or take a picture, and Au
 - Reads each plate with a CCT (Compact Convolutional Transformer) OCR model, with a confidence for every character
 - Validates standard (`MH 12 DE 1433`) and Bharat series (`22 BH 1234 AA`) plates, fixes O/0, I/1, B/8 style swaps by position, maps the RTO code to one of 36 states and UTs
 - Scan history with search, inline correction (marks the read as verified), CSV export
+- Private without a login: each browser sees, corrects and deletes only its own scans
 - Dashboard: totals, share of valid Indian plates, scans per day, top states
 - REST API with Swagger docs, usable from scripts or a CCTV snapshot job
 - Runs on CPU in about 100 ms per photo. No paid vision API involved
@@ -58,7 +59,7 @@ npm install
 npm run dev                              # talks to http://localhost:8000
 ```
 
-Open http://localhost:3000. The first start finds an empty database and adds 50 sample scans by itself, so the dashboard and the history are filled. The plates are made up and their pictures are drawn. A database that already has scans is not changed, and nothing is added on Render. `SEED_DEMO=false` switches it off. The first start also downloads the two models (about 13 MB), so it needs the internet.
+Open http://localhost:3000. The first start finds an empty database and adds 50 sample scans by itself, so the dashboard and the history are filled. The plates are made up and their pictures are drawn. Everyone sees the sample scans, and nobody can change them. A database that already has scans is not changed, and nothing is added on Render. `SEED_DEMO=false` switches it off. The first start also downloads the two models (about 13 MB), so it needs the internet.
 
 Tests:
 
@@ -88,6 +89,15 @@ The free Render instance sleeps after 15 idle minutes. The web app pings `/api/h
 ```bash
 curl -F "file=@car.jpg" http://localhost:8000/api/detect-plate
 ```
+
+The first saved scan sets a cookie, and `/api/history`, `/api/stats`, `PUT` and `DELETE` only work on the scans saved with that cookie (plus the read-only samples). A script that needs its history keeps the cookie:
+
+```bash
+curl -c jar -b jar -F "file=@car.jpg" http://localhost:8000/api/detect-plate
+curl -b jar http://localhost:8000/api/history
+```
+
+Clearing the browser's cookies loses access to its old scans. They stay in the database.
 
 ## Screens
 

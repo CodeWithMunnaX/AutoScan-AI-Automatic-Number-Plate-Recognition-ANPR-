@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from sqlalchemy import Boolean, Column, DateTime, Float, Integer, String, Text
 
 from app.database import Base
+from app.services.visitor import SAMPLE
 
 
 def _now() -> datetime:
@@ -14,6 +15,8 @@ class DetectionRecord(Base):
     __tablename__ = "detection_records"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    # Who saved it (see services/visitor.py). Empty on scans from before this column: nobody sees those.
+    owner = Column(String(64), nullable=True, index=True)
     plate_number = Column(String(64), index=True, nullable=False)
     formatted_plate = Column(String(64), nullable=True)
     state = Column(String(64), nullable=True, index=True)
@@ -37,6 +40,7 @@ class DetectionRecord(Base):
                 insights = None
         return {
             "id": self.id,
+            "is_sample": self.owner == SAMPLE,
             "plate_number": self.plate_number,
             "formatted_plate": self.formatted_plate or self.plate_number,
             "state": self.state,

@@ -1,5 +1,5 @@
 import logging
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 from app.config import settings
 
@@ -32,6 +32,16 @@ except Exception as e:
     SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base = declarative_base()
+
+def prepare(bind=None):
+    """Create the tables, and add the owner column to a database made by an older version."""
+    bind = bind or engine
+    Base.metadata.create_all(bind=bind)
+    if "owner" not in {c["name"] for c in inspect(bind).get_columns("detection_records")}:
+        with bind.begin() as conn:
+            conn.execute(text("ALTER TABLE detection_records ADD COLUMN owner VARCHAR(64)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_detection_records_owner ON detection_records (owner)"))
+
 
 def get_db():
     db = SessionLocal()

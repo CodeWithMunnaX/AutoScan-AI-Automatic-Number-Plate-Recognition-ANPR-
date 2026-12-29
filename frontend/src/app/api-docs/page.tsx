@@ -5,10 +5,10 @@ export const metadata: Metadata = { title: "API", description: "REST endpoints o
 
 const ENDPOINTS: { method: string; path: string; desc: string }[] = [
   { method: "POST", path: "/api/detect-plate", desc: "Multipart upload field `file`. Query: save (default true), describe (default false). Returns every plate found." },
-  { method: "GET", path: "/api/history", desc: "Query: limit, offset, q (plate search), state, verified." },
+  { method: "GET", path: "/api/history", desc: "Your own scans, found by the cookie that the first saved scan sets. Query: limit, offset, q (plate search), state, verified." },
   { method: "GET", path: "/api/stats", desc: "Totals, verified count, average confidence, top states, scans per day for 7 days." },
   { method: "PUT", path: "/api/plates/{id}", desc: 'Body {"plate_number": "MH12AB1234"}. Re-validates and marks the read verified.' },
-  { method: "DELETE", path: "/api/plates/{id}", desc: "Removes a scan from history." },
+  { method: "DELETE", path: "/api/plates/{id}", desc: "Removes one of your own scans from history." },
   { method: "GET", path: "/api/health", desc: "Database status, loaded model names, optional integrations." },
 ];
 
