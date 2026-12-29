@@ -38,7 +38,7 @@ export default function DashboardPage() {
   return (
     <div>
       <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
-      <p className="mt-1 text-ink-soft">Everything scanned on this deployment, live from the database.</p>
+      <p className="mt-1 text-ink-soft">Everything you scanned in this browser, live from the database. Other visitors cannot see it.</p>
 
       {error && <p className="mt-6 rounded-md border border-bad/30 bg-bad/5 px-4 py-3 text-sm text-bad">{error}</p>}
 

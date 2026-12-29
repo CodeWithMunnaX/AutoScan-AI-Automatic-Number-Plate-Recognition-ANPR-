@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import seed
 from app.config import settings
-from app.database import Base, SessionLocal, engine
+from app.database import SessionLocal, prepare
 from app.routes.detection import router as detection_router
 from app.routes.health import router as health_router
 from app.services import anpr
@@ -18,9 +18,9 @@ logger = logging.getLogger("anpr.main")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     try:
-        Base.metadata.create_all(bind=engine)
+        prepare()
     except Exception as exc:
-        logger.warning("Could not create tables: %s", exc)
+        logger.warning("Could not prepare the database: %s", exc)
     if seed.wanted():
         try:
             with SessionLocal() as db:
@@ -42,6 +42,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.ALLOWED_ORIGINS,
+    allow_credentials=True,  # the visitor cookie, when the web app calls the API directly
     allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["*"],
 )

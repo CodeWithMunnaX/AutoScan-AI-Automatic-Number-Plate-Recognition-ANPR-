@@ -6,16 +6,16 @@ from datetime import datetime, timedelta, timezone
 
 import cv2
 import numpy as np
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.database import get_db
 from app.models.detection import DetectionRecord
 from app.schemas.detection import DetectionResponse, HistoryResponse, PlateResult, PlateUpdateRequest, StatsResponse
-from app.services import anpr, india
+from app.services import anpr, india, visitor
 from app.services.cloudinary_service import upload_image_bytes
 from app.services.gemini_service import describe_vehicle
 
@@ -24,6 +24,24 @@ router = APIRouter(tags=["Detection"])
 
 ALLOWED_TYPES = {"image/jpeg", "image/png", "image/webp", "image/bmp"}
 MAX_SIDE = 1920  # larger photos are downscaled before inference; plates stay readable
+
+
+def _visible(request: Request, response: Response):
+    """Condition for the scans this browser may see: its own and the samples."""
+    response.headers["Cache-Control"] = "private, no-store"
+    owner = visitor.current(request)
+    sample = DetectionRecord.owner == visitor.SAMPLE
+    return or_(sample, DetectionRecord.owner == owner) if owner else sample
+
+
+def _own_record(record_id: int, request: Request, db: Session) -> DetectionRecord:
+    record = db.get(DetectionRecord, record_id)
+    if record and record.owner == visitor.SAMPLE:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This is a sample scan. Scan your own photo to try this.")
+    # Someone else's scan gets the same answer as one that does not exist
+    if not record or not record.owner or record.owner != visitor.current(request):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Scan not found")
+    return record
 
 
 def _decode(file_bytes: bytes) -> np.ndarray:
@@ -39,6 +57,8 @@ def _decode(file_bytes: bytes) -> np.ndarray:
 
 @router.post("/api/detect-plate", response_model=DetectionResponse)
 async def detect_plate(
+    request: Request,
+    response: Response,
     file: UploadFile = File(...),
     save: bool = Query(True, description="Store the result in scan history"),
     describe: bool = Query(False, description="Ask Gemini to describe the vehicle (needs GEMINI_API_KEY)"),
@@ -66,11 +86,13 @@ async def detect_plate(
 
     elapsed = round((time.perf_counter() - started) * 1000, 1)
     results: list[PlateResult] = []
+    owner = visitor.current_or_new(request, response) if plates and save else None
     for p in plates:
         record_id = None
         if save:
             try:
                 rec = DetectionRecord(
+                    owner=owner,
                     plate_number=p.text,
                     formatted_plate=p.formatted,
                     state=p.state,
@@ -128,6 +150,8 @@ async def detect_plate(
 
 @router.get("/api/history", response_model=HistoryResponse)
 def history(
+    request: Request,
+    response: Response,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     q: str | None = Query(None, description="Search by plate text"),
@@ -135,7 +159,7 @@ def history(
     verified: bool | None = None,
     db: Session = Depends(get_db),
 ):
-    query = db.query(DetectionRecord)
+    query = db.query(DetectionRecord).filter(_visible(request, response))
     if q:
         query = query.filter(DetectionRecord.plate_number.ilike(f"%{''.join(c for c in q.upper() if c.isalnum())}%"))
     if state:
@@ -148,21 +172,22 @@ def history(
 
 
 @router.get("/api/stats", response_model=StatsResponse)
-def stats(db: Session = Depends(get_db)):
-    total = db.query(func.count(DetectionRecord.id)).scalar() or 0
-    verified = db.query(func.count(DetectionRecord.id)).filter(DetectionRecord.is_verified.is_(True)).scalar() or 0
-    valid = db.query(func.count(DetectionRecord.id)).filter(DetectionRecord.is_valid_format.is_(True)).scalar() or 0
-    avg = db.query(func.avg(DetectionRecord.confidence)).scalar() or 0.0
+def stats(request: Request, response: Response, db: Session = Depends(get_db)):
+    visible = _visible(request, response)
+    total = db.query(func.count(DetectionRecord.id)).filter(visible).scalar() or 0
+    verified = db.query(func.count(DetectionRecord.id)).filter(visible, DetectionRecord.is_verified.is_(True)).scalar() or 0
+    valid = db.query(func.count(DetectionRecord.id)).filter(visible, DetectionRecord.is_valid_format.is_(True)).scalar() or 0
+    avg = db.query(func.avg(DetectionRecord.confidence)).filter(visible).scalar() or 0.0
     top = (
         db.query(DetectionRecord.state, func.count(DetectionRecord.id))
-        .filter(DetectionRecord.state.isnot(None))
+        .filter(visible, DetectionRecord.state.isnot(None))
         .group_by(DetectionRecord.state)
         .order_by(func.count(DetectionRecord.id).desc())
         .limit(5)
         .all()
     )
     since = datetime.now(timezone.utc) - timedelta(days=6)
-    recent = db.query(DetectionRecord.created_at).filter(DetectionRecord.created_at >= since.replace(hour=0, minute=0, second=0, microsecond=0)).all()
+    recent = db.query(DetectionRecord.created_at).filter(visible, DetectionRecord.created_at >= since.replace(hour=0, minute=0, second=0, microsecond=0)).all()
     per_day = Counter(r[0].date().isoformat() for r in recent if r[0])
     days = [(since + timedelta(days=i)).date().isoformat() for i in range(7)]
     return StatsResponse(
@@ -176,10 +201,8 @@ def stats(db: Session = Depends(get_db)):
 
 
 @router.put("/api/plates/{record_id}")
-def update_plate(record_id: int, payload: PlateUpdateRequest, db: Session = Depends(get_db)):
-    record = db.get(DetectionRecord, record_id)
-    if not record:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Scan not found")
+def update_plate(record_id: int, payload: PlateUpdateRequest, request: Request, db: Session = Depends(get_db)):
+    record = _own_record(record_id, request, db)
     parsed = india.parse(payload.plate_number)
     record.plate_number = parsed.normalized
     record.formatted_plate = parsed.formatted
@@ -192,10 +215,8 @@ def update_plate(record_id: int, payload: PlateUpdateRequest, db: Session = Depe
 
 
 @router.delete("/api/plates/{record_id}")
-def delete_plate(record_id: int, db: Session = Depends(get_db)):
-    record = db.get(DetectionRecord, record_id)
-    if not record:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Scan not found")
+def delete_plate(record_id: int, request: Request, db: Session = Depends(get_db)):
+    record = _own_record(record_id, request, db)
     db.delete(record)
     db.commit()
     return {"success": True}

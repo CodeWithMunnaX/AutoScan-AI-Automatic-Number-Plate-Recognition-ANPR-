@@ -65,8 +65,14 @@ function Row({ r, onChange, onDelete }: { r: HistoryRecord; onChange: (r: Histor
       </td>
       <td className="hidden px-3 text-xs text-ink-mute lg:table-cell" title={r.created_at ?? ""}>{timeAgo(r.created_at)}</td>
       <td className="pr-4 text-right">
-        <button onClick={() => setEditing(true)} className="rounded p-1.5 text-ink-mute hover:bg-ink/5 hover:text-ink" aria-label="Edit"><Pencil size={14} /></button>
-        <button onClick={() => onDelete(r.id)} className="rounded p-1.5 text-ink-mute hover:bg-bad/10 hover:text-bad" aria-label="Delete"><Trash2 size={14} /></button>
+        {r.is_sample ? (
+          <span className="text-xs text-ink-mute">sample</span>
+        ) : (
+          <>
+            <button onClick={() => setEditing(true)} className="rounded p-1.5 text-ink-mute hover:bg-ink/5 hover:text-ink" aria-label="Edit"><Pencil size={14} /></button>
+            <button onClick={() => onDelete(r.id)} className="rounded p-1.5 text-ink-mute hover:bg-bad/10 hover:text-bad" aria-label="Delete"><Trash2 size={14} /></button>
+          </>
+        )}
       </td>
     </tr>
   );
@@ -118,7 +124,7 @@ export default function HistoryPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">History</h1>
-          <p className="mt-1 text-ink-soft">{total.toLocaleString("en-IN")} {total === 1 ? "plate" : "plates"} read. Fix a wrong read with the pencil, it gets marked verified.</p>
+          <p className="mt-1 text-ink-soft">{total.toLocaleString("en-IN")} {total === 1 ? "plate" : "plates"} read. Fix a wrong read with the pencil, it gets marked verified. Only this browser can see your scans.</p>
         </div>
         <button className="btn-line" onClick={exportCsv} disabled={!records.length}>Export page as CSV</button>
       </div>
@@ -171,7 +177,7 @@ export default function HistoryPage() {
             ))}
           </tbody>
         </table>
-        {!loading && records.length === 0 && <p className="border-t border-line px-4 py-8 text-center text-sm text-ink-mute">No scans match.</p>}
+        {!loading && records.length === 0 && <p className="border-t border-line px-4 py-8 text-center text-sm text-ink-mute">{q || verified ? "No scans match." : "No scans yet. Scan a photo first. Only you will see it here."}</p>}
         {loading && records.length === 0 && <p className="border-t border-line px-4 py-8 text-center font-mono text-sm text-ink-mute">loading...</p>}
       </div>
 

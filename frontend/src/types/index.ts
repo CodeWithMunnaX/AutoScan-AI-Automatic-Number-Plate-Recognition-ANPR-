@@ -38,6 +38,7 @@ export interface DetectionResponse {
 
 export interface HistoryRecord {
   id: number;
+  is_sample: boolean;
   plate_number: string;
   formatted_plate: string;
   state?: string | null;
