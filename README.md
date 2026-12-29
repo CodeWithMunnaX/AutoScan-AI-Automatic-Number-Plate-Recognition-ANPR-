@@ -49,7 +49,7 @@ Without Docker:
 
 ```bash
 cd backend
-python -m venv .venv && source .venv/bin/activate
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload            # uses SQLite if DATABASE_URL is empty
 
@@ -57,6 +57,8 @@ cd ../frontend
 npm install
 npm run dev                              # talks to http://localhost:8000
 ```
+
+Open http://localhost:3000. The first start finds an empty database and adds 50 sample scans by itself, so the dashboard and the history are filled. The plates are made up and their pictures are drawn. A database that already has scans is not changed, and nothing is added on Render. `SEED_DEMO=false` switches it off. The first start also downloads the two models (about 13 MB), so it needs the internet.
 
 Tests:
 

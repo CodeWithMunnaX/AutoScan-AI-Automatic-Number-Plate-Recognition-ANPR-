@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 os.environ["DATABASE_URL"] = "sqlite:///./test_anpr.db"
+os.environ["SEED_DEMO"] = "false"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 ASSETS = Path(__file__).parent / "assets"
